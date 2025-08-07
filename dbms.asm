@@ -46,12 +46,23 @@ Space         equ   0x20
 
 
 section .data
-    prompt_msg dq ">> ", 0
-    exit_cmd   dq "EXIT", 0
+    prompt_msg   dq ">> ", 0
+    exit_cmd     dq "EXIT", 0
+    create_cmd   dq "CREATE TABLE", 0
+    insert_cmd   dq "INSERT INTO", 0
+    select_cmd   dq "SELECT", 0
+    delete_cmd   dq "DELETE FROM", 0
+    update_cmd   dq "UPDATE", 0
+    describe_cmd dq "DESCRIBE", 0
+    drop_cmd     dq "DROP TABLE", 0
+    show_cmd     dq "SHOW TABLES", 0
+    unknown_msg  dq "Unknown command type!", 0
+
+    temp_msg     dq "I will implement this later!"
 
 
 section .bss
-    input_buffer resb 512
+    input_buffer     resb 512
     command_buffer   resb 64      
     param_buffer     resb 448     
 
@@ -379,6 +390,118 @@ splitCommandType:
     pop     rsi
     ret
 
+decodeCommand:
+    push rsi
+    push rdi
+
+    mov rsi, command_buffer
+
+    ; CREATE TABLE
+    mov rdi, create_cmd
+    call strCompare
+    cmp rax, 0
+    je handleCreate
+
+    ; INSERT INTO
+    mov rdi, insert_cmd
+    call strCompare
+    cmp rax, 0
+    je handleInsert
+
+    ; SELECT
+    mov rdi, select_cmd
+    call strCompare
+    cmp rax, 0
+    je handleSelect
+
+    ; DELETE
+    mov rdi, delete_cmd
+    call strCompare
+    cmp rax, 0
+    je handleDelete
+
+    ; UPDATE
+    mov rdi, update_cmd
+    call strCompare
+    cmp rax, 0
+    je handleUpdate
+
+    ; DESCRIBE
+    mov rdi, describe_cmd
+    call strCompare
+    cmp rax, 0
+    je handleDescribe
+
+    ; DROP TABLE
+    mov rdi, drop_cmd
+    call strCompare
+    cmp rax, 0
+    je handleDrop
+
+    ; SHOW TABLES
+    mov rdi, show_cmd
+    call strCompare
+    cmp rax, 0
+    je handleShow
+
+    mov rsi, unknown_msg
+    call printString
+    call newLine
+    jmp decodeCommand_done
+
+decodeCommand_done:
+    pop rdi
+    pop rsi
+    ret  ; it will return to caller of decodeCommand... because we used jump(not call) to use activate handlers...
+
+handleCreate:
+    mov rsi, temp_msg
+    call printString
+    call newLine
+    jmp decodeCommand_done
+
+handleInsert:
+    mov rsi, temp_msg
+    call printString
+    call newLine
+    jmp decodeCommand_done
+
+handleSelect:
+    mov rsi, temp_msg
+    call printString
+    call newLine
+    jmp decodeCommand_done
+
+handleDelete:
+    mov rsi, temp_msg
+    call printString
+    call newLine
+    jmp decodeCommand_done
+
+handleUpdate:
+    mov rsi, temp_msg
+    call printString
+    call newLine
+    jmp decodeCommand_done
+
+handleDescribe:
+    mov rsi, temp_msg
+    call printString
+    call newLine
+    jmp decodeCommand_done
+
+handleDrop:
+    mov rsi, temp_msg
+    call printString
+    call newLine
+    jmp decodeCommand_done
+
+handleShow:
+    mov rsi, temp_msg
+    call printString
+    call newLine
+    jmp decodeCommand_done
+
 
 _start:
 
@@ -396,13 +519,7 @@ _start:
         cmp rax, 0
         je Exit
 
-        ; Just print the string!
-        mov rsi, command_buffer
-        call printString
-        call onSpace
-        mov rsi, param_buffer
-        call printString
-        call newLine
+        call decodeCommand
         
         jmp main_loop
 
