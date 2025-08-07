@@ -43,7 +43,16 @@ sys_IROTH    equ     0q004
 NL            equ   0xA
 Space         equ   0x20
 
-
+; define len of each command
+len_create_cmd equ 12
+len_exit_cmd equ 4
+len_insert_cmd equ 11
+len_select_cmd equ 6
+len_delete_cmd equ 11
+len_update_cmd equ 6
+len_describe_cmd equ 8
+len_drop_cmd equ 10
+len_show_cmd equ 11
 
 section .data
     prompt_msg   dq ">> ", 0
@@ -334,174 +343,267 @@ strCompare:
     pop     rcx
     ret
 
-
-splitCommandType:
+; rsi = full input string (input_buffer)
+; rdi = command string (e.g., "CREATE TABLE")
+; returns rax = 0 if match
+strComparePrefix:
     push rsi
     push rdi
     push rcx
-    push rax
+    xor rcx, rcx
 
-    mov     rsi, input_buffer
-    mov     rdi, command_buffer
-    xor     rcx, rcx
+.compare_loop:
+    mov al, [rdi + rcx]
+    cmp al, 0          ; end of command string?
+    je .match
+    mov dl, [rsi + rcx]
+    cmp al, dl
+    jne .not_equal
+    inc rcx
+    jmp .compare_loop
 
-.copy_command:
-    mov     al, [rsi + rcx]
-    cmp     al, 0
-    je      .end_command
-    cmp     al, Space
-    je      .end_command
-    mov     [rdi + rcx], al
-    inc     rcx
-    jmp     .copy_command
+.match:
+    xor rax, rax
+    jmp .done
 
-.end_command:
-    mov     byte [rdi + rcx], 0
-    
-    
-.skip_spaces:
-    inc     rcx
-    mov     al, [rsi + rcx]
-    cmp     al, Space
-    je      .skip_spaces
-    cmp     al, 0
-    je      .done 
-
-    
-    mov     rdi, param_buffer
-    xor     rbx, rbx
-
-.copy_params:
-    mov     al, [rsi + rcx]
-    cmp     al, 0
-    je      .end_params
-    mov     [rdi + rbx], al
-    inc     rcx
-    inc     rbx
-    jmp     .copy_params
-
-.end_params:
-    mov     byte [rdi + rbx], 0
+.not_equal:
+    mov rax, 1
 
 .done:
-    pop     rax
-    pop     rcx
-    pop     rdi
-    pop     rsi
-    ret
-
-decodeCommand:
-    push rsi
-    push rdi
-
-    mov rsi, command_buffer
-
-    ; CREATE TABLE
-    mov rdi, create_cmd
-    call strCompare
-    cmp rax, 0
-    je handleCreate
-
-    ; INSERT INTO
-    mov rdi, insert_cmd
-    call strCompare
-    cmp rax, 0
-    je handleInsert
-
-    ; SELECT
-    mov rdi, select_cmd
-    call strCompare
-    cmp rax, 0
-    je handleSelect
-
-    ; DELETE
-    mov rdi, delete_cmd
-    call strCompare
-    cmp rax, 0
-    je handleDelete
-
-    ; UPDATE
-    mov rdi, update_cmd
-    call strCompare
-    cmp rax, 0
-    je handleUpdate
-
-    ; DESCRIBE
-    mov rdi, describe_cmd
-    call strCompare
-    cmp rax, 0
-    je handleDescribe
-
-    ; DROP TABLE
-    mov rdi, drop_cmd
-    call strCompare
-    cmp rax, 0
-    je handleDrop
-
-    ; SHOW TABLES
-    mov rdi, show_cmd
-    call strCompare
-    cmp rax, 0
-    je handleShow
-
-    mov rsi, unknown_msg
-    call printString
-    call newLine
-    jmp decodeCommand_done
-
-decodeCommand_done:
+    pop rcx
     pop rdi
     pop rsi
-    ret  ; it will return to caller of decodeCommand... because we used jump(not call) to use activate handlers...
+    ret
+
+; rcx = offset (length of matched command)
+; copies input_buffer[rcx..] to param_buffer
+copyParamsAfter:
+    push rsi
+    push rdi
+    push rbx
+    push rax
+
+    lea rsi, [input_buffer + rcx]
+    mov rdi, param_buffer
+    xor rbx, rbx
+
+.skip_spaces:
+    mov al, [rsi]
+    cmp al, Space
+    jne .copy_loop
+    inc rsi
+    jmp .skip_spaces
+
+.copy_loop:
+    mov al, [rsi]
+    cmp al, 0
+    je .done
+    mov [rdi + rbx], al
+    inc rsi
+    inc rbx
+    jmp .copy_loop
+
+.done:
+    mov byte [rdi + rbx], 0
+
+    pop rax
+    pop rbx
+    pop rdi
+    pop rsi
+    ret
+
+
+; Returns:
+;   rax = command ID (0-8), or -1 if unknown
+;   param_buffer contains the rest of the input (if applicable)
+decode_command:
+    push rsi
+    push rdi
+    push rcx
+
+    mov rsi, input_buffer
+
+    ; Check "EXIT"
+    mov rdi, exit_cmd
+    call strComparePrefix
+    cmp rax, 0
+    jne .check_create
+    mov rax, 0
+    mov rcx, len_exit_cmd
+    call copyParamsAfter
+    jmp .decode_command_done
+    
+
+    ; Check "CREATE TABLE"
+.check_create:
+    mov rdi, create_cmd
+    call strComparePrefix
+    cmp rax, 0
+    jne .check_insert
+    mov rax, 1
+    mov rcx, len_create_cmd
+    call copyParamsAfter
+    jmp .decode_command_done
+
+    ; Check "INSERT INTO"
+.check_insert:
+    mov rdi, insert_cmd
+    call strComparePrefix
+    cmp rax, 0
+    jne .check_select
+    mov rax, 2
+    mov rcx, len_insert_cmd
+    call copyParamsAfter
+    jmp .decode_command_done
+
+    ; Check "SELECT"
+.check_select:
+    mov rdi, select_cmd
+    call strComparePrefix
+    cmp rax, 0
+    jne .check_delete
+    mov rax, 3
+    mov rcx, len_select_cmd
+    call copyParamsAfter
+    jmp .decode_command_done
+
+
+    ; Check "DELETE FROM"
+.check_delete:
+    mov rdi, delete_cmd
+    call strComparePrefix
+    cmp rax, 0
+    jne .check_update
+    mov rax, 4
+    mov rcx, len_delete_cmd
+    call copyParamsAfter
+    jmp .decode_command_done
+    
+    ; Check "UPDATE"
+.check_update:
+    mov rdi, update_cmd
+    call strComparePrefix
+    cmp rax, 0
+    jne .check_describe
+    mov rax, 5
+    mov rcx, len_update_cmd
+    call copyParamsAfter
+    jmp .decode_command_done
+
+    ; Check "DESCRIBE"
+.check_describe:
+    mov rdi, describe_cmd
+    call strComparePrefix
+    cmp rax, 0
+    jne .check_drop
+    mov rax, 6
+    mov rcx, len_describe_cmd
+    call copyParamsAfter
+    jmp .decode_command_done
+    
+    ; Check "DROP TABLE"
+.check_drop:
+    mov rdi, drop_cmd
+    call strComparePrefix
+    cmp rax, 0
+    jne .check_show
+    mov rax, 7
+    mov rcx, len_drop_cmd
+    call copyParamsAfter
+    jmp .decode_command_done
+
+    ; Check "SHOW TABLES"
+.check_show:
+    mov rdi, show_cmd
+    call strComparePrefix
+    cmp rax, 0
+    jne .unknown_cmd
+    mov rax, 8
+    mov rcx, len_show_cmd
+    call copyParamsAfter
+    jmp .decode_command_done
+
+    ; Unknown command
+.unknown_cmd:
+    mov rax, -1
+    jmp .decode_command_done
+
+
+.decode_command_done:
+    pop rcx
+    pop rdi
+    pop rsi
+    ret
+
+handleExit:
+    mov rsi, temp_msg
+    call printString
+    call newLine
+    
+    jmp main_loop
 
 handleCreate:
     mov rsi, temp_msg
     call printString
     call newLine
-    jmp decodeCommand_done
+    
+    jmp main_loop
 
 handleInsert:
     mov rsi, temp_msg
     call printString
     call newLine
-    jmp decodeCommand_done
+    
+    jmp main_loop
 
 handleSelect:
     mov rsi, temp_msg
     call printString
     call newLine
-    jmp decodeCommand_done
+    
+    jmp main_loop
 
 handleDelete:
     mov rsi, temp_msg
     call printString
     call newLine
-    jmp decodeCommand_done
+    
+    jmp main_loop
 
 handleUpdate:
     mov rsi, temp_msg
     call printString
     call newLine
-    jmp decodeCommand_done
+    
+    jmp main_loop
 
 handleDescribe:
     mov rsi, temp_msg
     call printString
     call newLine
-    jmp decodeCommand_done
+    
+    jmp main_loop
 
 handleDrop:
     mov rsi, temp_msg
     call printString
     call newLine
-    jmp decodeCommand_done
+    
+    jmp main_loop
 
 handleShow:
     mov rsi, temp_msg
     call printString
     call newLine
-    jmp decodeCommand_done
+    
+    jmp main_loop
 
+handleUnknown:
+    mov rsi, unknown_msg
+    call printString
+    call newLine
+
+    jmp main_loop
 
 _start:
 
@@ -510,20 +612,36 @@ _start:
         call printString
 
         call readLine
-        call splitCommandType
-
-        ; Check if input is "EXIT"
-        mov rsi, command_buffer
-        mov rdi, exit_cmd
-        call strCompare
-        cmp rax, 0
-        je Exit
-
-        call decodeCommand
+        call decode_command
         
-        jmp main_loop
+        cmp rax, -1
+        je handleUnknown
 
-    Exit:
-        mov     rax, sys_exit
-        xor     rdi, rdi
-        syscall
+        cmp rax, 0
+        je handleExit
+
+        cmp rax, 1
+        je handleCreate
+
+        cmp rax, 2
+        je handleInsert
+
+        cmp rax, 3
+        je handleSelect
+
+        cmp rax, 4
+        je handleDelete
+
+        cmp rax, 5
+        je handleUpdate
+
+        cmp rax, 6
+        je handleDescribe
+
+        cmp rax, 7
+        je handleDrop
+
+        cmp rax, 8
+        je handleShow
+
+        jmp main_loop
