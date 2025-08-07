@@ -52,7 +52,8 @@ section .data
 
 section .bss
     input_buffer resb 512
-
+    command_buffer   resb 64      
+    param_buffer     resb 448     
 
 
 section .text
@@ -270,7 +271,7 @@ readLine:
     push rax
 
     mov     rsi, input_buffer    ; destination
-    xor     rcx, rcx             ; counter
+    xor     rcx, rcx 
 
 .read_loop:
     call    getc                 ; get char in AL
@@ -323,23 +324,83 @@ strCompare:
     ret
 
 
+splitCommandType:
+    push rsi
+    push rdi
+    push rcx
+    push rax
+
+    mov     rsi, input_buffer
+    mov     rdi, command_buffer
+    xor     rcx, rcx
+
+.copy_command:
+    mov     al, [rsi + rcx]
+    cmp     al, 0
+    je      .end_command
+    cmp     al, Space
+    je      .end_command
+    mov     [rdi + rcx], al
+    inc     rcx
+    jmp     .copy_command
+
+.end_command:
+    mov     byte [rdi + rcx], 0
+    
+    
+.skip_spaces:
+    inc     rcx
+    mov     al, [rsi + rcx]
+    cmp     al, Space
+    je      .skip_spaces
+    cmp     al, 0
+    je      .done 
+
+    
+    mov     rdi, param_buffer
+    xor     rbx, rbx
+
+.copy_params:
+    mov     al, [rsi + rcx]
+    cmp     al, 0
+    je      .end_params
+    mov     [rdi + rbx], al
+    inc     rcx
+    inc     rbx
+    jmp     .copy_params
+
+.end_params:
+    mov     byte [rdi + rbx], 0
+
+.done:
+    pop     rax
+    pop     rcx
+    pop     rdi
+    pop     rsi
+    ret
+
+
 _start:
 
     main_loop:
-        mov     rsi, prompt_msg
-        call    printString
+        mov rsi, prompt_msg
+        call printString
 
-        call    readLine
-        
+        call readLine
+        call splitCommandType
+
         ; Check if input is "EXIT"
-        mov     rsi, input_buffer
-        mov     rdi, exit_cmd
-        call    strCompare
-        cmp     rax, 0
-        je      Exit
+        mov rsi, command_buffer
+        mov rdi, exit_cmd
+        call strCompare
+        cmp rax, 0
+        je Exit
 
         ; Just print the string!
-        mov rsi, input_buffer
+        mov rsi, command_buffer
+        call printString
+        call onSpace
+        mov rsi, param_buffer
         call printString
         call newLine
         
