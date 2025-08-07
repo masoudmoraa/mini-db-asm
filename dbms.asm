@@ -290,21 +290,31 @@ readLine:
     push rcx
     push rax
 
-    mov     rsi, input_buffer    ; destination
+    mov     rsi, input_buffer 
     xor     rcx, rcx 
 
-.read_loop:
-    call    getc                 ; get char in AL
-    cmp     al, NL               ; newline?
+.skip_spaces:
+    call    getc
+    cmp     al, Space
+    je      .skip_spaces
+    cmp     al, NL
     je      .done
-    mov     [rsi + rcx], al      
+
+    mov     [rsi + rcx], al ; Store the first non-space character
+    inc     rcx
+
+.read_loop:
+    call    getc
+    cmp     al, NL
+    je      .done
+    mov     [rsi + rcx], al
     inc     rcx
     cmp     rcx, 511
     je      .done
     jmp     .read_loop
 
 .done:
-    mov     byte [rsi + rcx], 0  
+    mov     byte [rsi + rcx], 0  ; null terminator
 
     pop     rax
     pop     rcx
@@ -416,7 +426,7 @@ copyParamsAfter:
 ; Returns:
 ;   rax = command ID (0-8), or -1 if unknown
 ;   param_buffer contains the rest of the input (if applicable)
-decode_command:
+decodeCommand:
     push rsi
     push rdi
     push rcx
@@ -431,7 +441,7 @@ decode_command:
     mov rax, 0
     mov rcx, len_exit_cmd
     call copyParamsAfter
-    jmp .decode_command_done
+    jmp .decodeCommand_done
     
 
     ; Check "CREATE TABLE"
@@ -443,7 +453,7 @@ decode_command:
     mov rax, 1
     mov rcx, len_create_cmd
     call copyParamsAfter
-    jmp .decode_command_done
+    jmp .decodeCommand_done
 
     ; Check "INSERT INTO"
 .check_insert:
@@ -454,7 +464,7 @@ decode_command:
     mov rax, 2
     mov rcx, len_insert_cmd
     call copyParamsAfter
-    jmp .decode_command_done
+    jmp .decodeCommand_done
 
     ; Check "SELECT"
 .check_select:
@@ -465,7 +475,7 @@ decode_command:
     mov rax, 3
     mov rcx, len_select_cmd
     call copyParamsAfter
-    jmp .decode_command_done
+    jmp .decodeCommand_done
 
 
     ; Check "DELETE FROM"
@@ -477,7 +487,7 @@ decode_command:
     mov rax, 4
     mov rcx, len_delete_cmd
     call copyParamsAfter
-    jmp .decode_command_done
+    jmp .decodeCommand_done
     
     ; Check "UPDATE"
 .check_update:
@@ -488,7 +498,7 @@ decode_command:
     mov rax, 5
     mov rcx, len_update_cmd
     call copyParamsAfter
-    jmp .decode_command_done
+    jmp .decodeCommand_done
 
     ; Check "DESCRIBE"
 .check_describe:
@@ -499,7 +509,7 @@ decode_command:
     mov rax, 6
     mov rcx, len_describe_cmd
     call copyParamsAfter
-    jmp .decode_command_done
+    jmp .decodeCommand_done
     
     ; Check "DROP TABLE"
 .check_drop:
@@ -510,7 +520,7 @@ decode_command:
     mov rax, 7
     mov rcx, len_drop_cmd
     call copyParamsAfter
-    jmp .decode_command_done
+    jmp .decodeCommand_done
 
     ; Check "SHOW TABLES"
 .check_show:
@@ -521,26 +531,24 @@ decode_command:
     mov rax, 8
     mov rcx, len_show_cmd
     call copyParamsAfter
-    jmp .decode_command_done
+    jmp .decodeCommand_done
 
     ; Unknown command
 .unknown_cmd:
     mov rax, -1
-    jmp .decode_command_done
+    jmp .decodeCommand_done
 
 
-.decode_command_done:
+.decodeCommand_done:
     pop rcx
     pop rdi
     pop rsi
     ret
 
 handleExit:
-    mov rsi, temp_msg
-    call printString
-    call newLine
-    
-    jmp main_loop
+    mov     rax, sys_exit
+    xor     rdi, rdi
+    syscall
 
 handleCreate:
     mov rsi, temp_msg
@@ -612,7 +620,7 @@ _start:
         call printString
 
         call readLine
-        call decode_command
+        call decodeCommand
         
         cmp rax, -1
         je handleUnknown
