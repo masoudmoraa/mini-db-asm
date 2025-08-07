@@ -291,6 +291,38 @@ readLine:
     pop     rsi
     ret
 
+; rsi & rdi = strings
+; returns rax = 0 if equal
+strCompare:
+    push    rcx
+    push    rsi
+    push    rdi
+
+.compare_loop:
+    mov     al, [rsi]
+    mov     dl, [rdi]
+    cmp     al, dl
+    jne     .not_equal
+    cmp     al, 0
+    je      .equal
+    inc     rsi
+    inc     rdi
+    jmp     .compare_loop
+
+.not_equal:
+    mov     rax, 1
+    jmp     .done
+
+.equal:
+    xor     rax, rax
+
+.done:
+    pop     rdi
+    pop     rsi
+    pop     rcx
+    ret
+
+
 _start:
 
     main_loop:
@@ -299,6 +331,14 @@ _start:
 
         call    readLine
         
+        ; Check if input is "EXIT"
+        mov     rsi, input_buffer
+        mov     rdi, exit_cmd
+        call    strCompare
+        cmp     rax, 0
+        je      Exit
+
+        ; Just print the string!
         mov rsi, input_buffer
         call printString
         call newLine
