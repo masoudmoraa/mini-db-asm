@@ -43,8 +43,16 @@ sys_IROTH    equ     0q004
 NL            equ   0xA
 Space         equ   0x20
 
+
+
 section .data
-  A:       dq 0
+    prompt_msg dq ">> ", 0
+    exit_cmd   dq "EXIT", 0
+
+
+section .bss
+    input_buffer resb 512
+
 
 
 section .text
@@ -253,11 +261,50 @@ GetStrlen:
     pop rax
 %endmacro
 
+;---------------------------------------------------------
+; Reads a line from stdin into input_buffer
+readLine:
+    push rsi
+    push rdi
+    push rcx
+    push rax
+
+    mov     rsi, input_buffer    ; destination
+    xor     rcx, rcx             ; counter
+
+.read_loop:
+    call    getc                 ; get char in AL
+    cmp     al, NL               ; newline?
+    je      .done
+    mov     [rsi + rcx], al      
+    inc     rcx
+    cmp     rcx, 511
+    je      .done
+    jmp     .read_loop
+
+.done:
+    mov     byte [rsi + rcx], 0  
+
+    pop     rax
+    pop     rcx
+    pop     rdi
+    pop     rsi
+    ret
+
 _start:
-    
 
+    main_loop:
+        mov     rsi, prompt_msg
+        call    printString
 
-  
+        call    readLine
+        
+        mov rsi, input_buffer
+        call printString
+        call newLine
+        
+        jmp main_loop
+
     Exit:
         mov     rax, sys_exit
         xor     rdi, rdi
