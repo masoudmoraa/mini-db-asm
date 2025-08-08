@@ -68,13 +68,38 @@ section .data
     unknown_msg  dq "Unknown command type!", 0
 
     temp_msg     dq "I will implement this later!"
+    values       dq "VALUES"
+    leftP        dq "("
+    rightP       dq ")"
+
+
+
+
+    FDsrc       dq 0    ; file descriptor for source file
+    FDdst       dq 0    ; file descriptor for destination file
+    FDappend    dq 0    ; file descriptor for append file
+    error_create        db "error in creating file             ", NL, 0
+    error_close         db "error in closing file              ", NL, 0
+    error_write         db "error in writing file              ", NL, 0
+    error_open          db "error in opening file              ", NL, 0
+    error_open_dir      db "error in opening dir               ", NL, 0
+    error_append        db "error in appending file            ", NL, 0
+    error_delete        db "error in deleting file             ", NL, 0
+    error_read          db "error in reading file              ", NL, 0
+    error_print         db "error in printing file             ", NL, 0
+    error_seek          db "error in seeking file              ", NL, 0
+    error_create_dir    db "error in creating directory        ", NL, 0
+    error_create_exist  db "error : a table with this name already exists", NL, 0
+    err_wrong_params    db "error: Wrong parameters", NL, 0
 
 
 section .bss
-    input_buffer     resb 512
-    command_buffer   resb 64      
-    param_buffer     resb 448     
-
+    input_buffer     resb 1024
+    command_buffer   resb 512      
+    param_buffer     resb 512
+    buffer_space1    resb 512
+    buffer_space2    resb 512   
+    table_name       resb 256
 
 section .text
 	global _start
@@ -254,6 +279,7 @@ GetStrlen:
    push    rbx
    push    rcx
    push    rax  
+   push rdi
 
    xor     rcx, rcx
    not     rcx
@@ -263,11 +289,98 @@ GetStrlen:
    not     rcx
    lea     rdx, [rcx -1]  ; length in rdx
 
+   pop rdi
    pop     rax
    pop     rcx
    pop     rbx
    ret
 ;-------------------------------------------
+createFile:
+    mov     rax, sys_create
+    mov     rsi, sys_IRUSR | sys_IWUSR | sys_IRGRP | sys_IROTH ; 0644
+    syscall
+    cmp     rax, -1
+    jle     createerror
+    ret
+createerror:
+    mov     rsi, error_create
+    call    printString
+    ret
+openFile:
+    mov     rax, sys_open
+    mov     rsi, O_RDWR
+    syscall
+    cmp     rax, -1
+    jle     openerror
+    ret
+openerror:
+    mov     rsi, error_open
+    call    printString
+    ret
+appendFile:
+    mov     rax, sys_open
+    mov     rsi, O_RDWR | O_APPEND
+    syscall
+    cmp     rax, -1
+    jle     appenderror
+    ret
+appenderror:
+    mov     rsi, error_append
+    call    printString
+    ret
+writeFile:
+    mov     rax, sys_write
+    syscall
+    cmp     rax, -1
+    jle     writeerror
+    ret
+writeerror:
+    mov     rsi, error_write
+    call    printString
+    ret
+readFile:
+    mov     rax, sys_read
+    syscall
+    cmp     rax, -1
+    jle     readerror
+    mov     byte [rsi+rax], 0
+    ret
+readerror:
+    mov     rsi, error_read
+    call    printString
+    ret
+closeFile:
+    mov     rax, sys_close
+    syscall
+    cmp     rax, -1
+    jle     closeerror
+    ret
+closeerror:
+    mov     rsi, error_close
+    call    printString
+    ret
+deleteFile:
+    mov     rax, sys_unlink
+    syscall
+    cmp     rax, -1
+    jle     deleterror
+    ret
+deleterror:
+    mov     rsi, error_delete
+    call    printString
+    ret
+seekFile:
+    mov     rax, sys_lseek
+    syscall
+    cmp     rax, -1
+    jle     seekerror
+    ret
+seekerror:
+    mov     rsi, error_seek
+    call    printString
+    ret
+
+;----------------------------------------------
 %macro printR 1
     push rax
     mov rax, %1
@@ -281,46 +394,204 @@ GetStrlen:
     mov %1,rax
     pop rax
 %endmacro
+;-----------------------------------------------
+
+printWrongParams:
+    push rsi
+    mov rsi, err_wrong_params
+    call printString
+    pop rsi
+    ret
+
+; Removes  spaces from the string at RDI
+removeRSpaces:
+    push rax
+    push rcx
+    push rdx
+    push rdi
+
+    call GetStrlen
+    dec rdx   
+
+.loopp:
+    xor ah, ah
+    mov al, [rdi + rdx]
+    cmp al, Space
+    jne .done
+    mov byte [rdi + rdx], 0
+    dec rdx
+    jmp .loopp
+
+.done:
+    pop rdi
+    pop rdx
+    pop rcx
+    pop rax
+    ret
+
+; Removes leading spaces from the string at RDI
+removeLSpaces:
+    push rax
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+
+    mov rsi, rdi    
+
+.find_nonspace:
+    mov al, [rsi]
+    cmp al, Space  
+    jne .shift
+    inc rsi
+    jmp .find_nonspace
+
+.shift:
+    mov rcx, 0
+.shift_loop:
+    mov al, [rsi + rcx]
+    mov [rdi + rcx], al
+    cmp al, 0
+    je .done
+    inc rcx
+    jmp .shift_loop
+
+.done:
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rax
+    ret
+
+trimString:
+    call removeLSpaces
+    call removeRSpaces
+    ret
+
+;--------------------------------------------
+; findPattern
+;   RDI = address of source string
+;   RSI = address of pattern string
+;   RDX = offset in source if found, else -1
+;--------------------------------------------
+findPattern:
+    push rax
+    push rbx
+    push rcx
+    push r8
+    push rsi
+    push rdi
+
+    xor rdx, rdx   
+    xor rax, rax   
+    xor rbx, rbx   
+
+.outer_loop:
+    mov al, [rdi + rdx] 
+    cmp al, 0
+    je .not_found    
+
+    mov rcx, 0        
+.inner_loop:
+    mov bl, [rsi + rcx] 
+    cmp bl, 0
+    je .found  
+
+    ; Compute address source[rdx + rcx]
+    mov r8, rdx
+    add r8, rcx
+    mov al, [rdi + r8]
+    cmp al, bl
+    jne .no_match
+
+    inc rcx
+    jmp .inner_loop
+
+.no_match:
+    inc rdx
+    jmp .outer_loop
+
+.found:
+    jmp .done
+
+.not_found:
+    mov rdx, -1
+
+.done:
+    pop rdi
+    pop rsi
+    pop r8
+    pop rcx
+    pop rbx
+    pop rax
+    ret
+
+;---------------------------------------------------------
+; copyRangeInPlace
+;   RDI = address of buffer
+;   RSI = index1 (start)
+;   RDX = index2 (end, inclusive)
+;---------------------------------------------------------
+copyRangeInPlace:
+    push rax
+    push rcx
+    push rsi
+    push rdi
+    push rbx
+
+    mov rcx, rsi 
+    sub rdx, rsi
+    inc rdx     
+    mov rbx, 0  
+
+.copy_loop:
+    cmp rbx, rdx
+    jae .done
+
+    mov al, [rdi + rcx] 
+    mov [rdi + rbx], al 
+    inc rcx
+    inc rbx
+    jmp .copy_loop
+
+.done:
+    mov byte [rdi + rbx], 0 
+    pop rbx
+    pop rdi
+    pop rsi
+    pop rcx
+    pop rax
+    ret
 
 ;---------------------------------------------------------
 ; Reads a line from stdin into input_buffer
 readLine:
     push rsi
-    push rdi
     push rcx
     push rax
 
     mov     rsi, input_buffer 
-    xor     rcx, rcx 
-
-.skip_spaces:
-    call    getc
-    cmp     al, Space
-    je      .skip_spaces
-    cmp     al, NL
-    je      .done
-
-    mov     [rsi + rcx], al ; Store the first non-space character
-    inc     rcx
+    xor     rcx, rcx  
 
 .read_loop:
     call    getc
-    cmp     al, NL
+    cmp     al, NL  
     je      .done
     mov     [rsi + rcx], al
     inc     rcx
-    cmp     rcx, 511
-    je      .done
+    cmp     rcx, 1023   
+    jae     .done
     jmp     .read_loop
 
 .done:
-    mov     byte [rsi + rcx], 0  ; null terminator
+    mov     byte [rsi + rcx], 0 
 
     pop     rax
     pop     rcx
-    pop     rdi
     pop     rsi
     ret
+
 
 ; rsi & rdi = strings
 ; returns rax = 0 if equal
@@ -394,15 +665,12 @@ copyParamsAfter:
     push rax
 
     lea rsi, [input_buffer + rcx]
+
+    mov rdi, rsi 
+    call removeLSpaces
+
     mov rdi, param_buffer
     xor rbx, rbx
-
-.skip_spaces:
-    mov al, [rsi]
-    cmp al, Space
-    jne .copy_loop
-    inc rsi
-    jmp .skip_spaces
 
 .copy_loop:
     mov al, [rsi]
@@ -415,7 +683,6 @@ copyParamsAfter:
 
 .done:
     mov byte [rdi + rbx], 0
-
     pop rax
     pop rbx
     pop rdi
@@ -550,12 +817,119 @@ handleExit:
     xor     rdi, rdi
     syscall
 
+; rsi = pointer to start of table name in param_buffer
+; rdi = pointer to table_name buffer
+saveTableName:
+    push rsi
+    push rdi
+    push rcx
+    push rbx
+    push rdx
+
+    xor rcx, rcx 
+
+.copy_name:
+    mov al, [rsi + rcx]
+    cmp al, '('         
+    je  .append_ext
+    cmp al, 0           
+    je  .append_ext
+    mov [rdi + rcx], al
+    inc rcx
+    jmp .copy_name
+
+.append_ext:
+    mov byte [rdi + rcx], 0 
+    call removeRSpaces
+    call GetStrlen
+
+    mov byte [rdi + rdx], '.' 
+    mov byte [rdi + rdx + 1], 't'
+    mov byte [rdi + rdx + 2], 'b'
+    mov byte [rdi + rdx + 3], 'l'
+    mov byte [rdi + rdx + 4], 0 
+
+    pop rdx
+    pop rbx
+    pop rcx
+    pop rdi
+    pop rsi
+    ret
+
 handleCreate:
-    mov rsi, temp_msg
+    push r8
+    
+    mov rsi, param_buffer  
+    mov rdi, table_name
+    call saveTableName
+
+    ;check file existance
+    mov rdi, table_name
+    call openFile
+    mov [FDdst], rax
+    cmp rax, 0
+    jge .file_exist_error ; if file opened successfully -> error
+
+    ;check name
+    mov rdi, table_name
+    mov rsi, leftP
+    call findPattern
+    cmp rdx, 0
+    jge .wrong_parameters
+    mov rdi, table_name
+    mov rsi, rightP
+    call findPattern
+    cmp rdx, 0
+    jge .wrong_parameters
+
+    ; extract columns
+    mov rdi, param_buffer
+    mov rsi, leftP
+    call findPattern
+    cmp rdx, 0
+    jl .wrong_parameters
+    mov r8, rdx
+    mov rdi, param_buffer
+    mov rsi, rightP
+    call findPattern
+    cmp rdx, 0
+    jl .wrong_parameters
+
+    ; save content between () in param_buffer
+    mov rsi, r8
+    inc rsi
+    dec rdx
+    mov rdi, param_buffer
+    call copyRangeInPlace
+
+    
+    ; write in file
+    mov rdi, param_buffer
+    call GetStrlen
+    mov     rdi, table_name            
+    call    createFile                 
+    mov     [FDdst], rax             
+
+    mov     rdi, [FDdst]              
+    mov     rsi, param_buffer         
+    ; mov     rdx, [write_data_len]              ; Load length of data to write
+    call    writeFile                   
+    mov     rdi, [FDdst]                  
+    call    closeFile 
+    jmp main_loop
+
+.file_exist_error:
+    mov rdi, [FDdst]
+    call closeFile
+    mov rsi, error_create_exist
     call printString
     call newLine
-    
     jmp main_loop
+
+.wrong_parameters:
+    call printWrongParams
+    jmp main_loop
+
 
 handleInsert:
     mov rsi, temp_msg
@@ -620,6 +994,9 @@ _start:
         call printString
 
         call readLine
+        mov rdi, input_buffer
+        call trimString
+
         call decodeCommand
         
         cmp rax, -1
