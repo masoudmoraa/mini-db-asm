@@ -689,6 +689,30 @@ copyParamsAfter:
     pop rsi
     ret
 
+; put address in RDI
+append_tbl_ext:
+    push rdi
+    push rcx
+
+    xor rcx, rcx
+.find_end:
+    mov al, [rdi + rcx]
+    cmp al, 0
+    je .at_end
+    inc rcx
+    jmp .find_end
+
+.at_end:
+    mov byte [rdi + rcx + 0], '.'
+    mov byte [rdi + rcx + 1], 't'
+    mov byte [rdi + rcx + 2], 'b'
+    mov byte [rdi + rcx + 3], 'l'
+    mov byte [rdi + rcx + 4], 0
+
+    pop rcx
+    pop rdi
+    ret
+
 
 ; Returns:
 ;   rax = command ID (0-8), or -1 if unknown
@@ -856,6 +880,13 @@ saveTableName:
     pop rsi
     ret
 
+; TODO
+; validateTableColumns:
+
+
+
+
+
 handleCreate:
     push r8
     
@@ -967,10 +998,15 @@ handleDescribe:
     jmp main_loop
 
 handleDrop:
-    mov rsi, temp_msg
-    call printString
-    call newLine
+    mov rdi, param_buffer
+    call append_tbl_ext
     
+    call deleteFile
+    cmp rax, 0
+    jge .done
+    mov rsi, error_delete
+    call printString
+.done:
     jmp main_loop
 
 handleShow:
