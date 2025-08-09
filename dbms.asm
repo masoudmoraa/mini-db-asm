@@ -11,6 +11,7 @@ sys_mmap     equ     9
 sys_mumap    equ     11
 sys_brk      equ     12
 sys_exit     equ     60
+SYS_GETDENTS64 equ 217
 
 stdin        equ     0
 stdout       equ     1
@@ -55,6 +56,8 @@ len_drop_cmd equ 10
 len_show_cmd equ 11
 
 section .data
+    type_str     db "str", 0
+    type_int     db "int", 0
     prompt_msg   dq ">> ", 0
     exit_cmd     dq "EXIT", 0
     create_cmd   dq "CREATE TABLE", 0
@@ -71,8 +74,9 @@ section .data
     values       dq "VALUES"
     leftP        dq "("
     rightP       dq ")"
-
-
+    dot          db ".",0
+    tbl_ext      db ".tbl",0
+    colon        db ":"
 
 
     FDsrc       dq 0    ; file descriptor for source file
@@ -98,8 +102,11 @@ section .bss
     command_buffer   resb 512      
     param_buffer     resb 512
     buffer_space1    resb 512
-    buffer_space2    resb 512   
+    buffer_space2    resb 512
+    buffer_space3    resb 512   
     table_name       resb 256
+
+    dirbuf  resb 1024
 
 section .text
 	global _start
@@ -467,6 +474,36 @@ removeLSpaces:
 trimString:
     call removeLSpaces
     call removeRSpaces
+    ret
+
+; RDI = address of string
+removeSpaces:
+    push rsi
+    push rdx
+    push rax
+
+    mov rsi, rdi  
+    mov rdx, rdi  
+
+.next_char:
+    mov al, [rsi] 
+    cmp al, 0
+    je .done   
+    cmp al, ' '
+    je .skip      
+
+    mov [rdx], al
+    inc rdx    
+
+.skip:
+    inc rsi       
+    jmp .next_char
+
+.done:
+    mov byte [rdx], 0 
+    pop rax
+    pop rdx
+    pop rsi
     ret
 
 ;--------------------------------------------
@@ -881,9 +918,128 @@ saveTableName:
     ret
 
 ; TODO
-; validateTableColumns:
+; checks the columns when creating the table : rdi = param_buffer
+validateTableColumns:
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r15
+    push rdx
+    push rcx
+    push rbx
+    
+    xor rcx, rcx
+    xor rbx, rbx
+    xor r10, r10
+    mov r8, buffer_space1
+    mov r9, buffer_space2
+.param_to_1:
+    mov al, [rdi + rcx]
+    inc rcx
+    cmp al, 0
+    je .done
+    cmp al, ','
+    je .buffer1_to_2
+    mov [r8 + r10], al
+    inc r10
+    jmp .param_to_1
+
+    
+.buffer1_to_2:
+    mov al, 0
+    mov [r8 + r10], al
+    
+    call GetStrlen
+    mov r15, rdx
+    ; extract name to buffer_space_1
+    push rdi
+    mov rdi, buffer_space1
+    mov rsi, colon
+    call findPattern
+    pop rdi
+    cmp rdx, 0
+    jl .error_exit
+    mov al, 0
+    mov [r8 + rdx], al
+    push rdi
+    mov rdi, buffer_space1
+    call trimString
+    pop rdi
+    ; copy name to buffer_space_2
+    xor r10, r10
+.copy_name:
+    mov al, [r8, r10]
+    cmp al, 0
+    je .type_check
+    mov [r9 + rbx], al
+    inc r10
+    inc rbx
+    jmp .copy_name
+.type_check:
+    ; extract type to buffer_space_1
+    inc rdx
+    push rdi
+    mov rdi, buffer_space1
+    mov rsi, rdx
+    mov rdx, r15
+    call copyRangeInPlace
+    call trimString
+    ; type check
+    mov rsi, type_int
+    call strCompare
+    cmp rax, 0
+    je .type_ok
+    mov rsi, type_str
+    call strCompare
+    cmp rax, 0
+    je .type_ok
+    pop rdi
+    jmp .error_exit
 
 
+.type_ok:
+    pop rdi
+    mov al, ':'
+    mov [r9 + rbx], al
+    inc rbx
+    xor r10, r10
+.copy_type:
+    mov al, [r8 + r10]
+    cmp al, 0
+    je .addcomma
+    mov [r9 + rbx], al
+    inc r10
+    inc rbx
+    jmp .copy_type
+
+.addcomma:
+    mov al, ','
+    mov [r9 + rbx], al
+    inc rbx
+    mov r8, buffer_space1
+    mov r9, buffer_space2
+    xor r10, r10
+    ; mov rsi, buffer_space2
+    ; call printString
+    ; call newLine
+    jmp .param_to_1
+
+.error_exit:
+    mov rax, -1
+    jmp .done_error
+.done:
+    mov rax, 1
+.done_error:
+    pop rbx
+    pop rcx
+    pop rdx
+    pop r15
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    ret
 
 
 
@@ -926,23 +1082,36 @@ handleCreate:
     cmp rdx, 0
     jl .wrong_parameters
 
-    ; save content between () in param_buffer
+    ; save content between () in bufer_space_2
     mov rsi, r8
     inc rsi
     dec rdx
     mov rdi, param_buffer
     call copyRangeInPlace
 
-    
-    ; write in file
     mov rdi, param_buffer
     call GetStrlen
+    mov al, ','
+    mov [param_buffer + rdx], al
+    inc rdx
+    mov al, 0
+    mov [param_buffer + rdx], al
+
+    mov rdi, param_buffer
+    call validateTableColumns
+    cmp rax, 0
+    jl .wrong_parameters
+
+    ; write in file
+    mov rdi, buffer_space2
+    call GetStrlen
+    dec rdx
     mov     rdi, table_name            
     call    createFile                 
     mov     [FDdst], rax             
 
     mov     rdi, [FDdst]              
-    mov     rsi, param_buffer         
+    mov     rsi, buffer_space2         
     ; mov     rdx, [write_data_len]              ; Load length of data to write
     call    writeFile                   
     mov     rdi, [FDdst]                  
