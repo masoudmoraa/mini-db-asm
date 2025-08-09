@@ -98,15 +98,14 @@ section .data
 
 
 section .bss
-    input_buffer     resb 1024
-    command_buffer   resb 512      
-    param_buffer     resb 512
-    buffer_space1    resb 512
-    buffer_space2    resb 512
-    buffer_space3    resb 512   
-    table_name       resb 256
-
-    dirbuf  resb 1024
+    input_buffer     resb 2048
+    command_buffer   resb 2048      
+    param_buffer     resb 2048
+    buffer_space1    resb 2048
+    buffer_space2    resb 2048
+    buffer_space3    resb 2048   
+    table_name       resb 2048
+    dirbuf           resb 2048
 
 section .text
 	global _start
@@ -401,6 +400,64 @@ seekerror:
     mov %1,rax
     pop rax
 %endmacro
+
+clearBuffers:
+    ; rdi = starting address
+    ; rsi = number of bytes
+    ; We'll reuse the same loop for all buffers
+
+    ; clear input_buffer
+    lea     rdi, [rel input_buffer]
+    mov     rcx, 2048
+    call    clearMem
+
+    ; clear command_buffer
+    lea     rdi, [rel command_buffer]
+    mov     rcx, 2048
+    call    clearMem
+
+    ; clear param_buffer
+    lea     rdi, [rel param_buffer]
+    mov     rcx, 2048
+    call    clearMem
+
+    ; clear buffer_space1
+    lea     rdi, [rel buffer_space1]
+    mov     rcx, 2048
+    call    clearMem
+
+    ; clear buffer_space2
+    lea     rdi, [rel buffer_space2]
+    mov     rcx, 2048
+    call    clearMem
+
+    ; clear buffer_space3
+    lea     rdi, [rel buffer_space3]
+    mov     rcx, 2048
+    call    clearMem
+
+    ; clear table_name
+    lea     rdi, [rel table_name]
+    mov     rcx, 2048
+    call    clearMem
+
+    ; clear dirbuf
+    lea     rdi, [rel dirbuf]
+    mov     rcx, 2048
+    call    clearMem
+
+    ret
+
+; Helper: clearMem
+; rdi = address, rcx = length
+clearMem:
+    xor     rax, rax        ; zero value
+.clear_loop:
+    mov     byte [rdi], al
+    inc     rdi
+    loop    .clear_loop
+    ret
+
 ;-----------------------------------------------
 
 printWrongParams:
@@ -1195,6 +1252,7 @@ handleUnknown:
 _start:
 
     main_loop:
+        call clearBuffers
         mov rsi, prompt_msg
         call printString
 
