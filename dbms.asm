@@ -73,37 +73,38 @@ section .data
     unknown_msg  dq "Unknown command type!", 0
 
     temp_msg     dq "I will implement this later!"
-    values       dq "VALUES"
+    VALUES       dq "VALUES"
     leftP        dq "("
     rightP       dq ")"
     dot          db ".",0
     tbl_ext      db ".tbl",0
     colon        db ":"
+    nl        db NL
 
 
 
     FDsrc       dq 0    ; file descriptor for source file
     FDdst       dq 0    ; file descriptor for destination file
     FDappend    dq 0    ; file descriptor for append file
-    error_create        db "error in creating file             ", NL, 0
-    error_close         db "error in closing file              ", NL, 0
-    error_write         db "error in writing file              ", NL, 0
-    error_open          db "error in opening file              ", NL, 0
-    error_open_dir      db "error in opening dir               ", NL, 0
-    error_append        db "error in appending file            ", NL, 0
-    error_delete        db "error in deleting file             ", NL, 0
-    error_read          db "error in reading file              ", NL, 0
-    error_print         db "error in printing file             ", NL, 0
-    error_seek          db "error in seeking file              ", NL, 0
-    error_create_dir    db "error in creating directory        ", NL, 0
-    error_create_exist  db "error : a table with this name already exists", NL, 0
-    error_table_doesnt_exist  db "error : table doesn't exist", NL, 0
-    err_wrong_params    db "error: Wrong parameters", NL, 0
-
+    error_create          db "error in creating file             ", NL, 0
+    error_close           db "error in closing file              ", NL, 0
+    error_write           db "error in writing file              ", NL, 0
+    error_open            db "error in opening file              ", NL, 0
+    error_open_dir        db "error in opening dir               ", NL, 0
+    error_append          db "error in appending file            ", NL, 0
+    error_delete          db "error in deleting file             ", NL, 0
+    error_read            db "error in reading file              ", NL, 0
+    error_print           db "error in printing file             ", NL, 0
+    error_seek            db "error in seeking file              ", NL, 0
+    error_create_dir      db "error in creating directory        ", NL, 0
+    error_create_exist    db "error : a table with this name already exists", NL, 0
+    error_table_doesnt_exist        db "error : table doesn't exist", NL, 0
+    error_invalid_number_of_values  db "error : invalid number of values", NL, 0
+    error_wrong_params    db "error : Wrong parameters", NL, 0
+    error_type_mismatch   db "error : Type mismatch", NL, 0
 
 section .bss
     input_buffer     resb bufferlen
-    command_buffer   resb bufferlen      
     param_buffer     resb bufferlen
     buffer_space1    resb bufferlen
     buffer_space2    resb bufferlen
@@ -408,44 +409,31 @@ seekerror:
 clearBuffers:
     ; rdi = starting address
     ; rsi = number of bytes
-    ; We'll reuse the same loop for all buffers
 
-    ; clear input_buffer
     lea     rdi, [rel input_buffer]
     mov     rcx, 2048
     call    clearMem
 
-    ; clear command_buffer
-    lea     rdi, [rel command_buffer]
-    mov     rcx, 2048
-    call    clearMem
-
-    ; clear param_buffer
     lea     rdi, [rel param_buffer]
     mov     rcx, 2048
     call    clearMem
 
-    ; clear buffer_space1
     lea     rdi, [rel buffer_space1]
     mov     rcx, 2048
     call    clearMem
 
-    ; clear buffer_space2
     lea     rdi, [rel buffer_space2]
     mov     rcx, 2048
     call    clearMem
 
-    ; clear buffer_space3
     lea     rdi, [rel buffer_space3]
     mov     rcx, 2048
     call    clearMem
 
-    ; clear table_name
     lea     rdi, [rel table_name]
     mov     rcx, 2048
     call    clearMem
 
-    ; clear dirbuf
     lea     rdi, [rel dirbuf]
     mov     rcx, 2048
     call    clearMem
@@ -455,7 +443,7 @@ clearBuffers:
 ; Helper: clearMem
 ; rdi = address, rcx = length
 clearMem:
-    xor     rax, rax        ; zero value
+    xor     rax, rax
 .clear_loop:
     mov     byte [rdi], al
     inc     rdi
@@ -494,7 +482,7 @@ addDotTBL:
 ;-----------------------------------------------
 printWrongParams:
     push rsi
-    mov rsi, err_wrong_params
+    mov rsi, error_wrong_params
     call printString
     pop rsi
     ret
@@ -686,6 +674,48 @@ copyRangeInPlace:
     pop rbx
     pop rdi
     pop rsi
+    pop rcx
+    pop rax
+    ret
+
+;---------------------------------------------------------
+; copyRange
+;   RSI = address of source buffer
+;   RDI = address of destination buffer
+;   R8  = index1 (start)
+;   R9  = index2 (end, inclusive)
+;---------------------------------------------------------
+copyRange:
+    push rax
+    push rcx
+    push rbx
+    push rsi
+    push rdi
+    push r8
+    push r9
+
+    mov rcx, r8 
+    sub r9, r8  
+    inc r9      
+    mov rbx, 0  
+
+.copy_loop:
+    cmp rbx, r9
+    jae .done
+
+    mov al, [rsi + rcx] 
+    mov [rdi + rbx], al 
+    inc rcx
+    inc rbx
+    jmp .copy_loop
+
+.done:
+    mov byte [rdi + rbx], 0 
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rbx
     pop rcx
     pop rax
     ret
@@ -1125,6 +1155,167 @@ validateTableColumns:
     pop rdi
     ret
 
+;----------------------------------------
+; parameters are in param_buffer (rdi)
+; buffer_space1 -> types
+; buffer_space2 -> cleaned values
+;----------------------------------------
+insertExtractTypes:
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push r8
+    push r9
+
+    xor rbx, rbx                 ; index in param_buffer
+    xor r8, r8                   ; write index in buffer_space1
+    xor r9, r9                   ; write index in buffer_space2
+
+.next_item:
+    mov al, [param_buffer + rbx]
+    cmp al, 0
+    je .done
+
+    ; copy until comma or null into input_buffer
+    xor rcx, rcx
+.copy_loop:
+    mov al, [param_buffer + rbx]
+    cmp al, 0
+    je .after_copy
+    cmp al, ','
+    je .after_copy
+    mov [input_buffer + rcx], al
+    inc rcx
+    inc rbx
+    jmp .copy_loop
+
+.after_copy:
+    mov byte [input_buffer + rcx], 0
+
+    ; skip comma
+    cmp byte [param_buffer + rbx], ','
+    jne .no_skip
+    inc rbx
+.no_skip:
+
+    ; trim spaces
+    mov rdi, input_buffer
+    call trimString
+
+    ; check type
+    mov rsi, input_buffer
+    call isValidInteger
+    cmp rax, 0
+    je .is_integer
+
+    mov rsi, input_buffer
+    call isValidString
+    cmp rax, 0
+    je .is_string
+
+    jmp .next_item ; invalid → skip
+
+.is_integer:
+    mov rdi, buffer_space1
+    add rdi, r8
+    mov rsi, type_int
+.copy_ti:
+    mov al, [rsi]
+    mov [rdi], al
+    cmp al, 0
+    je .done_ti
+    inc rdi
+    inc rsi
+    inc r8
+    jmp .copy_ti
+.done_ti:
+    mov al, ','
+    mov [rdi], al
+    inc r8
+
+    ; append item + comma to buffer_space2
+    mov rdi, buffer_space2
+    add rdi, r9
+    mov rsi, input_buffer
+.copy_val_int:
+    mov al, [rsi]
+    mov [rdi], al
+    cmp al, 0
+    je .done_val_int
+    inc rdi
+    inc rsi
+    inc r9
+    jmp .copy_val_int
+.done_val_int:
+    mov byte [buffer_space2 + r9], ','
+    inc r9
+    jmp .next_item
+
+.is_string:
+    mov rdi, buffer_space1
+    add rdi, r8
+    mov rsi, type_str
+.copy_ts:
+    mov al, [rsi]
+    mov [rdi], al
+    cmp al, 0
+    je .done_ts
+    inc rdi
+    inc rsi
+    inc r8
+    jmp .copy_ts
+.done_ts:
+    mov al, ','
+    mov [rdi], al
+    inc r8
+    ; append item + comma to buffer_space2
+    mov rdi, buffer_space2
+    add rdi, r9
+    mov rsi, input_buffer
+.copy_val_str:
+    mov al, [rsi]
+    mov [rdi], al
+    cmp al, 0
+    je .done_val_str
+    inc rdi
+    inc rsi
+    inc r9
+    jmp .copy_val_str
+.done_val_str:
+    mov byte [buffer_space2 + r9], ','
+    inc r9
+    jmp .next_item
+
+.done:
+    dec r8
+    dec r9
+    mov byte [buffer_space1 + r8], 0
+    mov byte [buffer_space2 + r9], 0
+
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
+    ret
+.done_error:
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
+    jmp wrongParameters
+    ret
+
 ; len in rbx
 ; address : bufferspace1 : rdi
 printDescribe:
@@ -1177,6 +1368,170 @@ printDescribe:
     pop rcx
     pop rax
     ret
+
+;---------------------------------------------------------
+; tableExtractTypeOfColumns
+;   RSI = address of source buffer (e.g. buffer_space1)
+;   RDI = address of destination buffer (e.g. buffer_space2)
+;   Copies types after ':' and copies commas, stops at newline or NUL.
+;---------------------------------------------------------
+tableExtractTypeOfColumns:
+    push    rax
+    push    rcx
+    push    rbx
+    push    rsi
+    push    rdi
+
+    xor     rcx, rcx
+    xor     rbx, rbx
+
+.scan_loop:
+    mov     al, [rsi + rcx]
+    cmp     al, 0
+    je      .done
+    cmp     al, NL
+    je      .done
+    cmp     al, 13  
+    je      .done
+
+    cmp     al, ':'
+    jne     .next_char
+    inc     rcx    
+
+.copy_type:
+    mov     al, [rsi + rcx]
+    cmp     al, 0
+    je      .done
+    cmp     al, NL
+    je      .done
+    cmp     al, 13
+    je      .done
+    cmp     al, ','
+    je      .copy_comma
+
+    mov     [rdi + rbx], al
+    inc     rcx
+    inc     rbx
+    jmp     .copy_type
+
+.copy_comma:
+    mov     [rdi + rbx], al
+    inc     rcx
+    inc     rbx
+    jmp     .scan_loop
+
+.next_char:
+    inc     rcx
+    jmp     .scan_loop
+
+.done:
+    mov     byte [rdi + rbx], 0
+    pop     rdi
+    pop     rsi
+    pop     rbx
+    pop     rcx
+    pop     rax
+    ret
+
+
+;---------------------------------------------------------
+; isValidInteger
+;   RSI = address of null-terminated string
+;   RAX = 0 if valid integer, 1 otherwise
+;---------------------------------------------------------
+isValidInteger:
+    push rbx
+    push rcx
+
+    mov rax, 1   
+    mov rcx, rsi            
+
+    ; check optional sign
+    mov bl, [rsi]
+    cmp bl, '+'             
+    je .skip_sign
+    cmp bl, '-'             
+    je .skip_sign
+    jmp .check_digit
+
+.skip_sign:
+    inc rsi
+
+.check_digit:
+    mov bl, [rsi]
+    cmp bl, 0
+    je .done 
+
+.digit_loop:
+    mov bl, [rsi]
+    cmp bl, 0
+    je .valid    
+
+    cmp bl, '0'
+    jb .done     
+    cmp bl, '9'
+    ja .done  
+
+    inc rsi
+    jmp .digit_loop
+
+.valid:
+    xor rax, rax
+
+.done:
+    pop rcx
+    pop rbx
+    ret
+
+;---------------------------------------------------------
+; isValidString
+;   RSI = address of null-terminated string
+;   RAX = 0 if valid string (starts and ends with "), 1 otherwise
+;---------------------------------------------------------
+isValidString:
+    push rbx
+    push rcx
+    push rdx
+
+    mov rax, 1 
+
+    ; check first character == '"'
+    mov bl, [rsi]
+    cmp bl, '"'
+    jne .done
+
+    ; last character before null terminator
+    mov rcx, rsi
+.find_end:
+    mov bl, [rcx]
+    cmp bl, 0
+    je .check_last
+    inc rcx
+    jmp .find_end
+
+.check_last:
+    dec rcx 
+    mov bl, [rcx]
+    cmp bl, '"'
+    jne .done
+
+    xor rax, rax 
+
+.done:
+    pop rdx
+    pop rcx
+    pop rbx
+    ret
+
+
+wrongParameters:
+    call printWrongParams
+    jmp main_loop
+
+tableDoesntExist:
+    mov rsi, error_table_doesnt_exist
+    call printString
+    jmp main_loop
 
 handleExit:
     mov     rax, sys_exit
@@ -1265,21 +1620,121 @@ handleCreate:
     call newLine
     jmp main_loop
 
-wrongParameters:
-    call printWrongParams
-    jmp main_loop
-
-tableDoesntExist:
-    mov rsi, error_table_doesnt_exist
-    call printString
-    call newLine
-    jmp main_loop
 
 handleInsert:
+    ; save name in table_name,
+    mov rsi, VALUES
+    mov rdi, param_buffer
+    call findPattern
+    cmp rdx, 0
+    jl wrongParameters
+    dec rdx
     mov rsi, param_buffer
+    mov rdi, table_name
+    mov r8, 0
+    mov r9, rdx
+    call copyRange 
+    mov rdi, table_name
+    call trimString
+    mov rdi, table_name
+    call addDotTBL
+    ; check file existance
+    call openFile
+    mov [FDdst], rax
+    cmp rax, 0
+    jl tableDoesntExist
+
+    ; save values in param_buffer
+    mov rdi, param_buffer
+    add r9, 7
+    mov rsi, r9
+    call GetStrlen
+    call copyRangeInPlace
+    call trimString
+
+    ; extract values (remove parentheses)
+    mov rdi, param_buffer
+    mov rsi, leftP
+    call findPattern
+    cmp rdx, 0
+    jl wrongParameters
+    mov r8, rdx
+    mov rdi, param_buffer
+    mov rsi, rightP
+    call findPattern
+    cmp rdx, 0
+    jl wrongParameters
+
+    mov rsi, r8
+    inc rsi
+    dec rdx
+    mov rdi, param_buffer
+    call copyRangeInPlace
+
+    ; extract column type of table to buffer_space3
+    mov     rdi, [FDdst]               
+    mov     rsi, buffer_space1 
+    mov     rdx, bufferlen  
+    call    readFile
+    mov rsi, buffer_space1
+    mov rdi, buffer_space3
+    call tableExtractTypeOfColumns
+    mov     rdi, [FDdst]
+    call    closeFile
+
+    mov rsi, buffer_space3
     call printString
     call newLine
+    ; extract column type of input 
+    call insertExtractTypes
     
+    ; check input values and table columns
+    mov rdi, buffer_space1
+    call GetStrlen
+    mov r8, rdx
+    mov rdi, buffer_space3
+    call GetStrlen
+    mov r9, rdx
+    xor r8, r9
+    cmp r8, 0
+    jne .invlid_number_of_values
+
+    mov rdi, buffer_space1
+    mov rsi, buffer_space3
+    call strCompare
+    cmp rax, 0
+    jne .type_mismatch
+
+    ; add newline at the end of data
+    mov rdi, buffer_space2
+    call GetStrlen    
+    mov r10, rdx
+
+    ; append data to table
+    mov     rdi, table_name  
+    call    appendFile         
+    mov     [FDappend], rax                    
+    mov     rdi, [FDappend]                    
+    mov     rsi, nl 
+    mov     rdx, 1
+    call    writeFile 
+    mov     rsi, buffer_space2 
+    mov     rdx, r10    
+    call    writeFile 
+    mov     rdi, [FDappend]
+    call    closeFile  
+
+    jmp main_loop
+
+
+.invlid_number_of_values:
+    mov rsi, error_invalid_number_of_values
+    call printString
+    jmp main_loop
+
+.type_mismatch:
+    mov rsi, error_type_mismatch
+    call printString
     jmp main_loop
 
 handleSelect:
@@ -1304,7 +1759,6 @@ handleUpdate:
     jmp main_loop
 
 handleDescribe:
-    
     mov rdi, param_buffer
     call addDotTBL
     
@@ -1314,7 +1768,7 @@ handleDescribe:
     mov [FDdst], rax
     cmp rax, 0
     jl tableDoesntExist
-    
+
     ; read content
     mov     rdi, [FDdst]               
     mov     rsi, buffer_space1 
@@ -1337,8 +1791,8 @@ handleDrop:
     call deleteFile
     cmp rax, 0
     jge .done
-    mov rsi, error_delete
-    call printString
+    jmp tableDoesntExist
+
 .done:
     jmp main_loop
 
