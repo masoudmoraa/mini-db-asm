@@ -1144,6 +1144,10 @@ printDescribe:
     mov al, [rdi + rdx]
     cmp al, ','
     je .secondLoop
+    cmp al, 0
+    je .final
+    cmp al, NL
+    je .final
     inc rdx
     jmp .firstLoop
 
@@ -1158,6 +1162,13 @@ printDescribe:
     mov rcx, rdx
     jmp .firstLoop
 
+.final:
+    mov al, 0
+    mov [rdi + rdx], al
+    mov rsi, rdi
+    add rsi, rcx
+    call printString
+    call newLine
 .done:
     pop rdi
     pop rsi
