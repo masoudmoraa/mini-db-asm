@@ -97,6 +97,7 @@ section .data
     error_seek          db "error in seeking file              ", NL, 0
     error_create_dir    db "error in creating directory        ", NL, 0
     error_create_exist  db "error : a table with this name already exists", NL, 0
+    error_table_doesnt_exist  db "error : table doesn't exist", NL, 0
     err_wrong_params    db "error: Wrong parameters", NL, 0
 
 
@@ -1259,8 +1260,6 @@ handleCreate:
     jmp main_loop
 
 .file_exist_error:
-    mov rdi, [FDdst]
-    call closeFile
     mov rsi, error_create_exist
     call printString
     call newLine
@@ -1270,9 +1269,14 @@ wrongParameters:
     call printWrongParams
     jmp main_loop
 
+tableDoesntExist:
+    mov rsi, error_table_doesnt_exist
+    call printString
+    call newLine
+    jmp main_loop
 
 handleInsert:
-    mov rsi, temp_msg
+    mov rsi, param_buffer
     call printString
     call newLine
     
@@ -1304,15 +1308,17 @@ handleDescribe:
     mov rdi, param_buffer
     call addDotTBL
     
-    ; open and read content
+    ; open file
     mov rdi, param_buffer
     call openFile
     mov [FDdst], rax
-
+    cmp rax, 0
+    jl tableDoesntExist
+    
+    ; read content
     mov     rdi, [FDdst]               
     mov     rsi, buffer_space1 
     mov     rdx, bufferlen  
-
     call    readFile
     mov rbx, rax       
     mov     rdi, [FDdst]      
