@@ -55,6 +55,8 @@ len_describe_cmd equ 8
 len_drop_cmd equ 10
 len_show_cmd equ 11
 
+bufferlen equ 2048
+
 section .data
     type_str     db "str", 0
     type_int     db "int", 0
@@ -79,6 +81,7 @@ section .data
     colon        db ":"
 
 
+
     FDsrc       dq 0    ; file descriptor for source file
     FDdst       dq 0    ; file descriptor for destination file
     FDappend    dq 0    ; file descriptor for append file
@@ -98,14 +101,14 @@ section .data
 
 
 section .bss
-    input_buffer     resb 2048
-    command_buffer   resb 2048      
-    param_buffer     resb 2048
-    buffer_space1    resb 2048
-    buffer_space2    resb 2048
-    buffer_space3    resb 2048   
-    table_name       resb 2048
-    dirbuf           resb 2048
+    input_buffer     resb bufferlen
+    command_buffer   resb bufferlen      
+    param_buffer     resb bufferlen
+    buffer_space1    resb bufferlen
+    buffer_space2    resb bufferlen
+    buffer_space3    resb bufferlen   
+    table_name       resb bufferlen
+    dirbuf           resb bufferlen
 
 section .text
 	global _start
@@ -459,7 +462,35 @@ clearMem:
     ret
 
 ;-----------------------------------------------
+addDotTBL:
+    push rax
+    push rdx
+    push rsi
+    push rdi
 
+    call GetStrlen
+    mov al, '.'
+    mov [rdi + rdx], al
+    inc rdx
+    mov al, 't'
+    mov [rdi + rdx], al
+    inc rdx
+    mov al, 'b'
+    mov [rdi + rdx], al
+    inc rdx
+    mov al, 'l'
+    mov [rdi + rdx], al
+    inc rdx
+    mov al, 0
+    mov [rdi + rdx], al
+
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rax
+    ret
+
+;-----------------------------------------------
 printWrongParams:
     push rsi
     mov rsi, err_wrong_params
@@ -930,14 +961,9 @@ decodeCommand:
     pop rsi
     ret
 
-handleExit:
-    mov     rax, sys_exit
-    xor     rdi, rdi
-    syscall
-
 ; rsi = pointer to start of table name in param_buffer
 ; rdi = pointer to table_name buffer
-saveTableName:
+saveTableNameCreate:
     push rsi
     push rdi
     push rcx
@@ -1098,6 +1124,52 @@ validateTableColumns:
     pop rdi
     ret
 
+; len in rbx
+; address : bufferspace1 : rdi
+printDescribe:
+    push rax
+    push rcx
+    push rbx
+    push rsi
+    push rdi
+
+    xor rcx, rcx
+    xor rdx, rdx
+    mov al, ','
+    mov [rdi + rbx], al
+
+.firstLoop:
+    cmp rbx, rdx
+    jl .done
+    mov al, [rdi + rdx]
+    cmp al, ','
+    je .secondLoop
+    inc rdx
+    jmp .firstLoop
+
+.secondLoop:
+    mov al, 0
+    mov [rdi + rdx], al
+    mov rsi, rdi
+    add rsi, rcx
+    call printString
+    call newLine
+    inc rdx
+    mov rcx, rdx
+    jmp .firstLoop
+
+.done:
+    pop rdi
+    pop rsi
+    pop rbx
+    pop rcx
+    pop rax
+    ret
+
+handleExit:
+    mov     rax, sys_exit
+    xor     rdi, rdi
+    syscall
 
 
 handleCreate:
@@ -1105,7 +1177,7 @@ handleCreate:
     
     mov rsi, param_buffer  
     mov rdi, table_name
-    call saveTableName
+    call saveTableNameCreate
 
     ;check file existance
     mov rdi, table_name
@@ -1119,25 +1191,25 @@ handleCreate:
     mov rsi, leftP
     call findPattern
     cmp rdx, 0
-    jge .wrong_parameters
+    jge wrongParameters
     mov rdi, table_name
     mov rsi, rightP
     call findPattern
     cmp rdx, 0
-    jge .wrong_parameters
+    jge wrongParameters
 
     ; extract columns
     mov rdi, param_buffer
     mov rsi, leftP
     call findPattern
     cmp rdx, 0
-    jl .wrong_parameters
+    jl wrongParameters
     mov r8, rdx
     mov rdi, param_buffer
     mov rsi, rightP
     call findPattern
     cmp rdx, 0
-    jl .wrong_parameters
+    jl wrongParameters
 
     ; save content between () in bufer_space_2
     mov rsi, r8
@@ -1157,7 +1229,7 @@ handleCreate:
     mov rdi, param_buffer
     call validateTableColumns
     cmp rax, 0
-    jl .wrong_parameters
+    jl wrongParameters
 
     ; write in file
     mov rdi, buffer_space2
@@ -1183,7 +1255,7 @@ handleCreate:
     call newLine
     jmp main_loop
 
-.wrong_parameters:
+wrongParameters:
     call printWrongParams
     jmp main_loop
 
@@ -1217,10 +1289,28 @@ handleUpdate:
     jmp main_loop
 
 handleDescribe:
-    mov rsi, temp_msg
-    call printString
-    call newLine
     
+    mov rdi, param_buffer
+    call addDotTBL
+    
+    ; open and read content
+    mov rdi, param_buffer
+    call openFile
+    mov [FDdst], rax
+
+    mov     rdi, [FDdst]               
+    mov     rsi, buffer_space1 
+    mov     rdx, bufferlen  
+
+    call    readFile
+    mov rbx, rax       
+    mov     rdi, [FDdst]      
+    call    closeFile         
+    
+    ; print describe!
+    mov rdi, rsi
+    call printDescribe
+
     jmp main_loop
 
 handleDrop:
