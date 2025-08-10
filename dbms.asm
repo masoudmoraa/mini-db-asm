@@ -3,6 +3,7 @@ sys_write    equ     1
 sys_open     equ     2
 sys_close    equ     3
 sys_lseek    equ     8
+sys_getdents equ     78
 sys_create   equ     85
 sys_unlink   equ     87  
 sys_mkdir       equ 83
@@ -11,7 +12,7 @@ sys_mmap     equ     9
 sys_mumap    equ     11
 sys_brk      equ     12
 sys_exit     equ     60
-SYS_GETDENTS64 equ 217
+
 
 stdin        equ     0
 stdout       equ     1
@@ -79,7 +80,7 @@ section .data
     dot          db ".",0
     tbl_ext      db ".tbl",0
     colon        db ":"
-    nl        db NL
+    ; nl           db 10
 
 
 
@@ -96,7 +97,6 @@ section .data
     error_read            db "error in reading file              ", NL, 0
     error_print           db "error in printing file             ", NL, 0
     error_seek            db "error in seeking file              ", NL, 0
-    error_create_dir      db "error in creating directory        ", NL, 0
     error_create_exist    db "error : a table with this name already exists", NL, 0
     error_table_doesnt_exist        db "error : table doesn't exist", NL, 0
     error_invalid_number_of_values  db "error : invalid number of values", NL, 0
@@ -285,7 +285,7 @@ printSpace:
    ;  int 21h
     ret
 ;-------------------------------------------
-; rdi : zero terminated string start 
+; rdi : zero terminated string  
 GetStrlen:
    push    rbx
    push    rcx
@@ -314,8 +314,6 @@ createFile:
     jle     createerror
     ret
 createerror:
-    mov     rsi, error_create
-    call    printString
     ret
 openFile:
     mov     rax, sys_open
@@ -325,8 +323,6 @@ openFile:
     jle     openerror
     ret
 openerror:
-    mov     rsi, error_open
-    call    printString
     ret
 appendFile:
     mov     rax, sys_open
@@ -336,8 +332,6 @@ appendFile:
     jle     appenderror
     ret
 appenderror:
-    mov     rsi, error_append
-    call    printString
     ret
 writeFile:
     mov     rax, sys_write
@@ -346,8 +340,6 @@ writeFile:
     jle     writeerror
     ret
 writeerror:
-    mov     rsi, error_write
-    call    printString
     ret
 readFile:
     mov     rax, sys_read
@@ -357,8 +349,6 @@ readFile:
     mov     byte [rsi+rax], 0
     ret
 readerror:
-    mov     rsi, error_read
-    call    printString
     ret
 closeFile:
     mov     rax, sys_close
@@ -367,8 +357,6 @@ closeFile:
     jle     closeerror
     ret
 closeerror:
-    mov     rsi, error_close
-    call    printString
     ret
 deleteFile:
     mov     rax, sys_unlink
@@ -377,8 +365,6 @@ deleteFile:
     jle     deleterror
     ret
 deleterror:
-    mov     rsi, error_delete
-    call    printString
     ret
 seekFile:
     mov     rax, sys_lseek
@@ -387,8 +373,6 @@ seekFile:
     jle     seekerror
     ret
 seekerror:
-    mov     rsi, error_seek
-    call    printString
     ret
 
 ;----------------------------------------------
@@ -451,6 +435,8 @@ clearMem:
     ret
 
 ;-----------------------------------------------
+; RDI : contans address of table name
+;-----------------------------------------------
 addDotTBL:
     push rax
     push rdx
@@ -480,14 +466,17 @@ addDotTBL:
     ret
 
 ;-----------------------------------------------
+; prints error message
+;-----------------------------------------------
 printWrongParams:
     push rsi
     mov rsi, error_wrong_params
     call printString
     pop rsi
     ret
-
+;-----------------------------------------------
 ; Removes  spaces from the string at RDI
+;-----------------------------------------------
 removeRSpaces:
     push rax
     push rcx
@@ -513,7 +502,9 @@ removeRSpaces:
     pop rax
     ret
 
+;-----------------------------------------------
 ; Removes leading spaces from the string at RDI
+;-----------------------------------------------
 removeLSpaces:
     push rax
     push rcx
@@ -548,12 +539,16 @@ removeLSpaces:
     pop rax
     ret
 
+;-----------------------------------------------
+;-----------------------------------------------
 trimString:
     call removeLSpaces
     call removeRSpaces
     ret
 
-; RDI = address of string
+;-----------------------------------------------
+; RDI = address of string, remove spaces in the string
+;-----------------------------------------------
 removeSpaces:
     push rsi
     push rdx
@@ -584,10 +579,9 @@ removeSpaces:
     ret
 
 ;--------------------------------------------
-; findPattern
-;   RDI = address of source string
-;   RSI = address of pattern string
-;   RDX = offset in source if found, else -1
+;RDI = address of source string
+;RSI = address of pattern string
+;RDX = offset in source if found, else -1
 ;--------------------------------------------
 findPattern:
     push rax
@@ -642,10 +636,9 @@ findPattern:
     ret
 
 ;---------------------------------------------------------
-; copyRangeInPlace
-;   RDI = address of buffer
-;   RSI = index1 (start)
-;   RDX = index2 (end, inclusive)
+;RDI = address of buffer
+;RSI = index1 (start)
+;RDX = index2 (end)
 ;---------------------------------------------------------
 copyRangeInPlace:
     push rax
@@ -679,11 +672,10 @@ copyRangeInPlace:
     ret
 
 ;---------------------------------------------------------
-; copyRange
-;   RSI = address of source buffer
-;   RDI = address of destination buffer
-;   R8  = index1 (start)
-;   R9  = index2 (end, inclusive)
+;RSI = address of source buffer
+;RDI = address of destination buffer
+;R8  = index1 (start)
+;R9  = index2 (end)
 ;---------------------------------------------------------
 copyRange:
     push rax
@@ -722,6 +714,7 @@ copyRange:
 
 ;---------------------------------------------------------
 ; Reads a line from stdin into input_buffer
+;---------------------------------------------------------
 readLine:
     push rsi
     push rcx
@@ -748,9 +741,10 @@ readLine:
     pop     rsi
     ret
 
-
+;---------------------------------------------------------
 ; rsi & rdi = strings
 ; returns rax = 0 if equal
+;---------------------------------------------------------
 strCompare:
     push    rcx
     push    rsi
@@ -780,9 +774,11 @@ strCompare:
     pop     rcx
     ret
 
+;---------------------------------------------------------
 ; rsi = full input string (input_buffer)
-; rdi = command string (e.g., "CREATE TABLE")
+; rdi = command string
 ; returns rax = 0 if match
+;---------------------------------------------------------
 strComparePrefix:
     push rsi
     push rdi
@@ -812,8 +808,10 @@ strComparePrefix:
     pop rsi
     ret
 
-; rcx = offset (length of matched command)
+;---------------------------------------------------------
+; rcx = offset
 ; copies input_buffer[rcx..] to param_buffer
+;---------------------------------------------------------
 copyParamsAfter:
     push rsi
     push rdi
@@ -845,7 +843,9 @@ copyParamsAfter:
     pop rsi
     ret
 
-; put address in RDI
+;-----------------------
+; RDI : address of table name
+;-----------------------
 append_tbl_ext:
     push rdi
     push rcx
@@ -870,9 +870,10 @@ append_tbl_ext:
     ret
 
 
-; Returns:
+;---------------------------------------------------------
 ;   rax = command ID (0-8), or -1 if unknown
-;   param_buffer contains the rest of the input (if applicable)
+;   param_buffer contains the rest of the input
+;---------------------------------------------------------
 decodeCommand:
     push rsi
     push rdi
@@ -992,8 +993,10 @@ decodeCommand:
     pop rsi
     ret
 
+;---------------------------------------------------------
 ; rsi = pointer to start of table name in param_buffer
 ; rdi = pointer to table_name buffer
+;---------------------------------------------------------
 saveTableNameCreate:
     push rsi
     push rdi
@@ -1031,9 +1034,10 @@ saveTableNameCreate:
     pop rsi
     ret
 
-; TODO
+;---------------------------------------------------------
 ; checks the columns when creating the table : rdi = param_buffer
-validateTableColumns:
+;---------------------------------------------------------
+createValidateTableColumns:
     push rdi
     push r8
     push r9
@@ -1200,8 +1204,6 @@ insertExtractTypes:
     jne .no_skip
     inc rbx
 .no_skip:
-
-    ; trim spaces
     mov rdi, input_buffer
     call trimString
 
@@ -1216,7 +1218,7 @@ insertExtractTypes:
     cmp rax, 0
     je .is_string
 
-    jmp .next_item ; invalid → skip
+    jmp .done_error ; invalid 
 
 .is_integer:
     mov rdi, buffer_space1
@@ -1316,8 +1318,10 @@ insertExtractTypes:
     jmp wrongParameters
     ret
 
+;---------------------------------
 ; len in rbx
 ; address : bufferspace1 : rdi
+;---------------------------------
 printDescribe:
     push rax
     push rcx
@@ -1370,10 +1374,8 @@ printDescribe:
     ret
 
 ;---------------------------------------------------------
-; tableExtractTypeOfColumns
-;   RSI = address of source buffer (e.g. buffer_space1)
-;   RDI = address of destination buffer (e.g. buffer_space2)
-;   Copies types after ':' and copies commas, stops at newline or NUL.
+;RSI = address of source buffer (buffer_space1)
+;RDI = address of destination buffer (buffer_space2)
 ;---------------------------------------------------------
 tableExtractTypeOfColumns:
     push    rax
@@ -1435,9 +1437,8 @@ tableExtractTypeOfColumns:
 
 
 ;---------------------------------------------------------
-; isValidInteger
-;   RSI = address of null-terminated string
-;   RAX = 0 if valid integer, 1 otherwise
+;RSI = address of null-terminated string
+;RAX = 0 if valid integer, 1 otherwise
 ;---------------------------------------------------------
 isValidInteger:
     push rbx
@@ -1445,7 +1446,6 @@ isValidInteger:
 
     mov rax, 1   
     mov rcx, rsi            
-
     ; check optional sign
     mov bl, [rsi]
     cmp bl, '+'             
@@ -1466,7 +1466,6 @@ isValidInteger:
     mov bl, [rsi]
     cmp bl, 0
     je .valid    
-
     cmp bl, '0'
     jb .done     
     cmp bl, '9'
@@ -1484,9 +1483,8 @@ isValidInteger:
     ret
 
 ;---------------------------------------------------------
-; isValidString
-;   RSI = address of null-terminated string
-;   RAX = 0 if valid string (starts and ends with "), 1 otherwise
+;RSI = address of null-terminated string
+;RAX = 0 if valid string (starts and ends with "), 1 otherwise
 ;---------------------------------------------------------
 isValidString:
     push rbx
@@ -1494,7 +1492,6 @@ isValidString:
     push rdx
 
     mov rax, 1 
-
     ; check first character == '"'
     mov bl, [rsi]
     cmp bl, '"'
@@ -1523,6 +1520,102 @@ isValidString:
     pop rbx
     ret
 
+;---------------------------------
+;---------------------------------
+show_files:
+    push rax
+    push rbx
+    push rcx
+    push rdi
+    push rsi
+    push r12
+    push r13
+    push r14
+    push r9
+    push r8
+
+    mov rax, sys_open
+    lea rdi, [rel dot]
+    xor rsi, rsi            ; flags = O_RDONLY
+    xor rdx, rdx            ; mode = 0
+    syscall
+    cmp rax, 0
+    js .show_error
+    mov r12, rax            ; save directory fd
+
+.read_dir:
+    mov rax, sys_getdents
+    mov rdi, r12
+    lea rsi, [rel dirbuf]
+    mov rdx, bufferlen
+    syscall
+    cmp rax, 0
+    je .done         
+    js .show_error  
+    mov r13, rax            ; bytes read
+    mov rbx, dirbuf         ; buffer pointer
+
+.next_entry:
+    cmp r13, 0
+    je .read_dir
+
+    mov dx, [rbx + 16]      ; d_reclen (record length)
+    movzx r14, dx
+
+    lea rsi, [rbx + 18]
+
+    add rbx, r14
+    sub r13, r14
+
+    mov rdi, rsi
+    call GetStrlen
+    cmp rdx, 5
+    jl .next_entry
+
+    mov rdi, buffer_space1
+    mov r8, rdx
+    sub r8, 4
+    mov r9, rdx
+    call copyRange
+    mov r9, rsi
+    mov rsi, buffer_space1
+    mov rdi, tbl_ext
+    call strCompare
+    cmp rax, 0
+    jne .next_entry
+
+    mov rsi, r9
+    call printString
+    call newLine
+
+    jmp .next_entry
+
+.done:
+    mov rax, sys_close
+    mov rdi, r12
+    syscall
+
+    jmp .cleanup
+
+.show_error:
+    mov rsi, error_open_dir
+    call printString
+    jmp .cleanup
+
+
+.cleanup:
+    pop r8
+    pop r9
+    pop r14
+    pop r13
+    pop r12
+    pop rsi
+    pop rdi
+    pop rcx
+    pop rbx
+    pop rax
+    ret
+
 
 wrongParameters:
     call printWrongParams
@@ -1532,6 +1625,20 @@ tableDoesntExist:
     mov rsi, error_table_doesnt_exist
     call printString
     jmp main_loop
+
+
+
+;---------------------------------
+
+;---------------------------------
+
+;---------------------------------
+
+;---------------------------------
+
+;---------------------------------
+
+;---------------------------------
 
 handleExit:
     mov     rax, sys_exit
@@ -1594,7 +1701,7 @@ handleCreate:
     mov [param_buffer + rdx], al
 
     mov rdi, param_buffer
-    call validateTableColumns
+    call createValidateTableColumns
     cmp rax, 0
     jl wrongParameters
 
@@ -1605,6 +1712,14 @@ handleCreate:
     mov     rdi, table_name            
     call    createFile                 
     mov     [FDdst], rax             
+
+
+    mov rdi, buffer_space2
+    call GetStrlen
+    dec rdx
+    mov al, NL
+    mov [rdi + rdx], al
+    inc rdx
 
     mov     rdi, [FDdst]              
     mov     rsi, buffer_space2         
@@ -1682,9 +1797,6 @@ handleInsert:
     mov     rdi, [FDdst]
     call    closeFile
 
-    mov rsi, buffer_space3
-    call printString
-    call newLine
     ; extract column type of input 
     call insertExtractTypes
     
@@ -1705,9 +1817,12 @@ handleInsert:
     cmp rax, 0
     jne .type_mismatch
 
-    ; add newline at the end of data
+    ; add newLine at the end of data
     mov rdi, buffer_space2
-    call GetStrlen    
+    call GetStrlen
+    mov al, NL
+    mov [rdi + rdx], al
+    inc rdx
     mov r10, rdx
 
     ; append data to table
@@ -1715,9 +1830,9 @@ handleInsert:
     call    appendFile         
     mov     [FDappend], rax                    
     mov     rdi, [FDappend]                    
-    mov     rsi, nl 
-    mov     rdx, 1
-    call    writeFile 
+    ; mov     rsi, nl 
+    ; mov     rdx, 1
+    ; call    writeFile 
     mov     rsi, buffer_space2 
     mov     rdx, r10    
     call    writeFile 
@@ -1797,9 +1912,7 @@ handleDrop:
     jmp main_loop
 
 handleShow:
-    mov rsi, temp_msg
-    call printString
-    call newLine
+    call show_files
     
     jmp main_loop
 
