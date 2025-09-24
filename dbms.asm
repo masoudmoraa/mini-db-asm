@@ -1535,7 +1535,7 @@ show_files:
     push r8
 
     mov rax, sys_open
-    lea rdi, [rel dot]
+    lea rdi, [dot]
     xor rsi, rsi            ; flags = O_RDONLY
     xor rdx, rdx            ; mode = 0
     syscall
@@ -1546,18 +1546,18 @@ show_files:
 .read_dir:
     mov rax, sys_getdents
     mov rdi, r12
-    lea rsi, [rel dirbuf]
+    lea rsi, [dirbuf]
     mov rdx, bufferlen
     syscall
     cmp rax, 0
     je .done         
-    js .show_error  
+    jl .show_error  
     mov r13, rax            ; bytes read
     mov rbx, dirbuf         ; buffer pointer
 
 .next_entry:
     cmp r13, 0
-    je .read_dir
+    je .done
 
     mov dx, [rbx + 16]      ; d_reclen (record length)
     movzx r14, dx
